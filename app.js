@@ -128,7 +128,24 @@ let nykyinen = VAPAAT;
 const kieletEl = document.getElementById('kielet');
 const kieliElementit = [];
 
+// Kieliä painetaan kuin kitaran kaulaa: vasen reuna = vapaa kieli, oikealle mentäessä nauha kasvaa
+const NAUHOJA = 12;
+const ALUEITA = NAUHOJA + 1; // vapaa kieli + 12 nauhaa
+
 function rakennaKielet() {
+  for (let n = 1; n < ALUEITA; n++) {
+    const viiva = document.createElement('div');
+    viiva.className = 'nauhaviiva' + (n === 1 ? ' satula' : '');
+    viiva.style.left = (n / ALUEITA) * 100 + '%';
+    kieletEl.appendChild(viiva);
+  }
+  [3, 5, 7, 9, 12].forEach((n) => {
+    const piste = document.createElement('div');
+    piste.className = 'merkki' + (n === 12 ? ' tupla' : '');
+    piste.style.left = ((n + 0.5) / ALUEITA) * 100 + '%';
+    kieletEl.appendChild(piste);
+  });
+
   KIELET.forEach((k, i) => {
     const el = document.createElement('div');
     el.className = 'kieli';
@@ -139,75 +156,83 @@ function rakennaKielet() {
   });
 }
 
-function paivitaKielet() {
-  kieliElementit.forEach((el, i) => {
-    const nauha = nykyinen.otteet[i];
-    el.classList.toggle('mykistetty', nauha < 0);
-    el.querySelector('.nauha').textContent =
-      nauha < 0 ? 'ei soiteta' : nauha === 0 ? 'vapaa' : `${nauha}. nauha`;
-  });
-}
-
-function nappaa(i, milloin) {
-  const nauha = nykyinen.otteet[i];
-  if (nauha < 0) return;
-  soitaTaajuus(midiTaajuudeksi(KIELET[i].midi + nauha), milloin);
-  const el = kieliElementit[i];
+function varise(kieli) {
+  const el = kieliElementit[kieli];
   el.classList.remove('soi');
   void el.offsetWidth; // käynnistää animaation uudelleen
   el.classList.add('soi');
 }
 
+function naytaKosketus(kieli, nauha) {
+  const piste = document.createElement('div');
+  piste.className = 'kosketus';
+  piste.style.left = ((nauha + 0.5) / ALUEITA) * 100 + '%';
+  piste.style.top = ((kieli + 0.5) / KIELET.length) * 100 + '%';
+  kieletEl.appendChild(piste);
+  setTimeout(() => piste.remove(), 450);
+}
+
+// Soittaa yhden kielen tietyltä nauhalta
+function nappaa(kieli, nauha) {
+  const midi = KIELET[kieli].midi + nauha;
+  soitaTaajuus(midiTaajuudeksi(midi));
+  varise(kieli);
+  naytaKosketus(kieli, nauha);
+  kieliElementit[kieli].querySelector('.nauha').textContent = NUOTIT[midi % 12];
+}
+
+// Soittaa valitun soinnun kaikki kielet
 function lyonti(alas = true) {
   audio();
   const jarjestys = alas ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0];
   const alku = ctx.currentTime + 0.01;
   jarjestys.forEach((kieli, n) => {
     const viive = n * 0.018;
-    if (nykyinen.otteet[kieli] < 0) return;
-    soitaTaajuus(midiTaajuudeksi(KIELET[kieli].midi + nykyinen.otteet[kieli]), alku + viive);
-    setTimeout(() => {
-      const el = kieliElementit[kieli];
-      el.classList.remove('soi');
-      void el.offsetWidth;
-      el.classList.add('soi');
-    }, viive * 1000);
+    const nauha = nykyinen.otteet[kieli];
+    if (nauha < 0) return;
+    soitaTaajuus(midiTaajuudeksi(KIELET[kieli].midi + nauha), alku + viive);
+    setTimeout(() => varise(kieli), viive * 1000);
   });
 }
 
-// Pyyhkäisy kielten yli
-let painettu = false;
-let viimeisinKieli = -1;
+// Kosketus ja pyyhkäisy
+let viimeisin = null;
 
-function kieliKohdassa(e) {
+function kohta(e) {
   const r = kieletEl.getBoundingClientRect();
-  // Kielet ovat ylösalaisin: ylhäällä korkein (e), alhaalla matalin (E)
-  const rivi = Math.floor(((e.clientY - r.top) / r.height) * KIELET.length);
-  const i = KIELET.length - 1 - rivi;
-  return Math.max(0, Math.min(KIELET.length - 1, i));
+  const kieli = Math.floor(((e.clientY - r.top) / r.height) * KIELET.length);
+  const nauha = Math.floor(((e.clientX - r.left) / r.width) * ALUEITA);
+  return {
+    kieli: Math.max(0, Math.min(KIELET.length - 1, kieli)),
+    nauha: Math.max(0, Math.min(NAUHOJA, nauha)),
+  };
 }
 
 kieletEl.addEventListener('pointerdown', (e) => {
   audio();
-  painettu = true;
   kieletEl.setPointerCapture(e.pointerId);
-  viimeisinKieli = kieliKohdassa(e);
-  nappaa(viimeisinKieli);
+  viimeisin = kohta(e);
+  nappaa(viimeisin.kieli, viimeisin.nauha);
 });
 
 kieletEl.addEventListener('pointermove', (e) => {
-  if (!painettu) return;
-  const i = kieliKohdassa(e);
-  if (i === viimeisinKieli) return;
-  const suunta = i > viimeisinKieli ? 1 : -1;
-  for (let k = viimeisinKieli + suunta; ; k += suunta) {
-    nappaa(k);
-    if (k === i) break;
+  if (!viimeisin) return;
+  const k = kohta(e);
+  if (k.kieli !== viimeisin.kieli) {
+    // Pyyhkäisy kielten yli: soitetaan jokainen ylitetty kieli
+    const suunta = k.kieli > viimeisin.kieli ? 1 : -1;
+    for (let i = viimeisin.kieli + suunta; ; i += suunta) {
+      nappaa(i, k.nauha);
+      if (i === k.kieli) break;
+    }
+  } else if (k.nauha !== viimeisin.nauha) {
+    // Liu'utus kieltä pitkin: uusi nauha soi
+    nappaa(k.kieli, k.nauha);
   }
-  viimeisinKieli = i;
+  viimeisin = k;
 });
 
-const lopetaPainallus = () => { painettu = false; viimeisinKieli = -1; };
+const lopetaPainallus = () => { viimeisin = null; };
 kieletEl.addEventListener('pointerup', lopetaPainallus);
 kieletEl.addEventListener('pointercancel', lopetaPainallus);
 
@@ -264,7 +289,6 @@ function valitseSointu(sointu, soita = true) {
   document.querySelectorAll('[data-sointu]').forEach((b) => {
     b.classList.toggle('valittu', b.dataset.sointu === sointu.nimi);
   });
-  paivitaKielet();
   if (soita) lyonti(true);
 }
 
