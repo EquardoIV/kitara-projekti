@@ -282,9 +282,25 @@ function sointukaavio(sointu) {
   return s + '</svg>';
 }
 
-function valitseSointu(sointu, soita = true) {
+// Näyttää soinnun otteen kaulalla: pisteet painettaviin kohtiin, soimattomat kielet himmeinä
+function naytaOtteet(sointu) {
+  kieletEl.querySelectorAll('.ote').forEach((el) => el.remove());
+  sointu.otteet.forEach((nauha, kieli) => {
+    kieliElementit[kieli].classList.toggle('mykistetty', nauha < 0);
+    if (nauha <= 0) return;
+    const piste = document.createElement('div');
+    piste.className = 'ote';
+    piste.style.left = ((nauha + 0.5) / ALUEITA) * 100 + '%';
+    piste.style.top = ((kieli + 0.5) / KIELET.length) * 100 + '%';
+    kieletEl.appendChild(piste);
+  });
+}
+
+function valitseSointu(sointu, soita = true, otsake = 'Valittu sointu') {
   nykyinen = sointu;
+  document.getElementById('sointu-otsake').textContent = otsake;
   document.getElementById('sointu-nimi').textContent = sointu.nimi;
+  naytaOtteet(sointu);
   document.getElementById('sointu-kaavio').innerHTML = sointu === VAPAAT ? '' : sointukaavio(sointu);
   document.querySelectorAll('[data-sointu]').forEach((b) => {
     b.classList.toggle('valittu', b.dataset.sointu === sointu.nimi);
@@ -564,6 +580,149 @@ document.getElementById('tap').addEventListener('click', () => {
 });
 
 /* =========================================================
+   Sointujen tunnistus mikrofonilla
+   ---------------------------------------------------------
+   Kuunnellaan ääntä, lasketaan kuinka voimakkaasti kukin
+   sävelestä soi, ja verrataan tulosta siihen, miltä
+   kirjaston kunkin soinnun pitäisi kuulostaa.
+   ========================================================= */
+
+// Tarkastellaan säveliä matalasta C:stä (midi 36) korkeaan C:hen (midi 96)
+const MIDI_ALKU = 36;
+const MIDI_LOPPU = 96;
+// Soiva kieli tuottaa perussävelen lisäksi yläsäveliä (2x, 3x, 4x ... taajuus)
+const YLASAVELET = [1, 0.8, 0.6, 0.45, 0.35, 0.25];
+
+// Jokaisen soinnun "sormenjälki": sävelet yläsävelineen sellaisina kuin kitara ne soittaa
+const SOINTUMALLIT = SOINNUT.map((sointu) => {
+  const malli = new Float32Array(MIDI_LOPPU - MIDI_ALKU + 1);
+  sointu.otteet.forEach((nauha, kieli) => {
+    if (nauha < 0) return;
+    const midi = KIELET[kieli].midi + nauha;
+    YLASAVELET.forEach((paino, h) => {
+      const kohta = Math.round(midi + 12 * Math.log2(h + 1)) - MIDI_ALKU;
+      if (kohta < malli.length) malli[kohta] += paino;
+    });
+  });
+  const pituus = Math.hypot(...malli);
+  return { sointu, malli: malli.map((x) => x / pituus) };
+});
+
+let tunnistusVirta = null;
+let tunnistusAnalysoija = null;
+let tunnistusAjastin = 0;
+let spektri = null;
+let aaniaalto = null;
+const tunnistusHistoria = [];
+const kertyma = new Float32Array(MIDI_LOPPU - MIDI_ALKU + 1); // viimeisimmät mittaukset yhdessä
+
+const kuunteleNappi = document.getElementById('kuuntele-nappi');
+const kuunteleTila = document.getElementById('kuuntele-tila');
+
+function savelVoimakkuudet() {
+  const sr = ctx.sampleRate;
+  const binLeveys = sr / tunnistusAnalysoija.fftSize;
+  const alku = Math.floor(75 / binLeveys);
+  const loppu = Math.min(spektri.length - 2, Math.floor(2000 / binLeveys));
+
+  let huippu = -Infinity;
+  for (let k = alku; k <= loppu; k++) if (spektri[k] > huippu) huippu = spektri[k];
+
+  const voimakkuus = new Float32Array(MIDI_LOPPU - MIDI_ALKU + 1);
+  for (let k = alku; k <= loppu; k++) {
+    const db = spektri[k];
+    // Vain spektrin huiput, jotka ovat tarpeeksi lähellä voimakkainta ääntä
+    if (db < huippu - 40 || db < spektri[k - 1] || db < spektri[k + 1]) continue;
+    const kohta = Math.round(12 * Math.log2((k * binLeveys) / 440) + 69) - MIDI_ALKU;
+    if (kohta >= 0 && kohta < voimakkuus.length) voimakkuus[kohta] += Math.pow(10, db / 40); // neliöjuuri tasoittaa voimakkaimpia säveliä
+  }
+  return voimakkuus;
+}
+
+function tunnistaSointu() {
+  tunnistusAnalysoija.getFloatTimeDomainData(aaniaalto);
+  let rms = 0;
+  for (let i = 0; i < aaniaalto.length; i++) rms += aaniaalto[i] * aaniaalto[i];
+  rms = Math.sqrt(rms / aaniaalto.length);
+
+  if (rms <= 0.01) kertyma.fill(0); // hiljaisuus nollaa kertymän
+  let tulos = null;
+  if (rms > 0.01) {
+    tunnistusAnalysoija.getFloatFrequencyData(spektri);
+    const uusi = savelVoimakkuudet();
+    for (let i = 0; i < kertyma.length; i++) kertyma[i] = 0.6 * kertyma[i] + uusi[i];
+    const v = kertyma;
+    const pituus = Math.hypot(...v);
+    if (pituus > 0) {
+      let paras = null;
+      let parasPisteet = 0;
+      SOINTUMALLIT.forEach(({ sointu, malli }) => {
+        let pisteet = 0;
+        for (let i = 0; i < malli.length; i++) pisteet += (v[i] / pituus) * malli[i];
+        if (pisteet > parasPisteet) { parasPisteet = pisteet; paras = sointu; }
+      });
+      if (parasPisteet > 0.52) tulos = paras;
+    }
+  }
+
+  // Sointu näytetään vasta, kun se on kuultu useamman kerran peräkkäin
+  tunnistusHistoria.push(tulos);
+  if (tunnistusHistoria.length > 8) tunnistusHistoria.shift();
+  const laskuri = new Map();
+  tunnistusHistoria.forEach((s) => s && laskuri.set(s, (laskuri.get(s) || 0) + 1));
+  let yleisin = null;
+  let maara = 0;
+  laskuri.forEach((n, s) => { if (n > maara) { maara = n; yleisin = s; } });
+
+  if (yleisin && maara >= 4 && yleisin !== nykyinen) {
+    valitseSointu(yleisin, false, 'Kuultu sointu');
+  }
+  kuunteleTila.textContent = rms > 0.01 ? 'Kuuntelen…' : 'Soita sointu kitaralla';
+}
+
+async function kaynnistaTunnistus() {
+  audio();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    kuunteleTila.textContent = 'Tämä selain ei tue mikrofonia.';
+    return;
+  }
+  try {
+    tunnistusVirta = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (err) {
+    kuunteleTila.textContent = 'Mikrofonin käyttö estettiin.';
+    return;
+  }
+  const lahde = ctx.createMediaStreamSource(tunnistusVirta);
+  tunnistusAnalysoija = ctx.createAnalyser();
+  tunnistusAnalysoija.fftSize = 16384; // tarkka taajuuserottelu myös matalille sävelille
+  tunnistusAnalysoija.smoothingTimeConstant = 0.6;
+  lahde.connect(tunnistusAnalysoija);
+  spektri = new Float32Array(tunnistusAnalysoija.frequencyBinCount);
+  aaniaalto = new Float32Array(tunnistusAnalysoija.fftSize);
+  tunnistusHistoria.length = 0;
+  kertyma.fill(0);
+  tunnistusAjastin = setInterval(tunnistaSointu, 100);
+  kuunteleNappi.textContent = 'Lopeta kuuntelu';
+  kuunteleNappi.classList.add('paalla');
+  kuunteleTila.textContent = 'Soita sointu kitaralla';
+}
+
+function pysaytaTunnistus() {
+  if (!tunnistusVirta) return;
+  clearInterval(tunnistusAjastin);
+  tunnistusVirta.getTracks().forEach((t) => t.stop());
+  tunnistusVirta = null;
+  tunnistusAnalysoija = null;
+  kuunteleNappi.textContent = 'Tunnista soinnut mikrofonilla';
+  kuunteleNappi.classList.remove('paalla');
+  kuunteleTila.textContent = '';
+}
+
+kuunteleNappi.addEventListener('click', () => (tunnistusVirta ? pysaytaTunnistus() : kaynnistaTunnistus()));
+
+/* =========================================================
    Välilehdet
    ========================================================= */
 
@@ -575,6 +734,7 @@ document.querySelectorAll('.valilehdet button').forEach((b) => {
     document.querySelectorAll('.valilehdet button').forEach((x) => x.classList.toggle('valittu', x === b));
     document.querySelectorAll('.nakyma').forEach((n) => n.classList.toggle('aktiivinen', n.id === aktiivinenNakyma));
     if (aktiivinenNakyma !== 'viritin') pysaytaViritin();
+    if (aktiivinenNakyma !== 'soita') pysaytaTunnistus();
     window.scrollTo(0, 0);
   });
 });

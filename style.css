@@ -120,13 +120,12 @@ button.ensisijainen { background: var(--kulta); color: #2a1a08; border-color: va
 .lyonnit { display: flex; gap: 10px; margin: 12px 0; }
 
 .sointuvalikko {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
   gap: 8px;
-  overflow-x: auto;
-  padding: 4px 2px 10px;
-  scrollbar-width: thin;
+  padding: 4px 0 10px;
 }
-.sointuvalikko button { flex: 0 0 auto; min-width: 56px; font-weight: 700; }
+.sointuvalikko button { font-weight: 700; padding: 10px 4px; }
 
 /* ---------- SOINNUT ---------- */
 .ryhma h3 { color: var(--kulta); }
@@ -279,3 +278,23 @@ input[type=range] { width: 100%; margin: 20px 0; accent-color: var(--kulta); }
 }
 @keyframes haalistu { to { opacity: 0; transform: scale(1.6); } }
 .kieli .nauha:empty { display: none; }
+
+/* Soinnun ote kaulalla */
+.ote {
+  position: absolute;
+  z-index: 2;
+  width: 22px; height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  background: var(--kulta);
+  border: 2px solid #2a1a08;
+  box-shadow: 0 2px 4px #0008;
+  pointer-events: none;
+}
+.kieli.mykistetty .lanka { opacity: .25; }
+.kieli.mykistetty .nimi { color: var(--punainen); }
+
+/* Sointujen tunnistus */
+button.kuuntele { width: 100%; margin-top: 8px; }
+button.kuuntele.paalla { background: var(--punainen); border-color: var(--punainen); color: #2a0a08; }
+.keskella { text-align: center; min-height: 1.4em; margin-top: 6px; }
