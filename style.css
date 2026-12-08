@@ -79,7 +79,7 @@ button.ensisijainen { background: var(--kulta); color: #2a1a08; border-color: va
   user-select: none;
   -webkit-user-select: none;
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse; /* matalin kieli alimmaisena */
   overflow: hidden;
   cursor: grab;
 }

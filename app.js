@@ -181,7 +181,9 @@ let viimeisinKieli = -1;
 
 function kieliKohdassa(e) {
   const r = kieletEl.getBoundingClientRect();
-  const i = Math.floor(((e.clientY - r.top) / r.height) * KIELET.length);
+  // Kielet ovat ylösalaisin: ylhäällä korkein (e), alhaalla matalin (E)
+  const rivi = Math.floor(((e.clientY - r.top) / r.height) * KIELET.length);
+  const i = KIELET.length - 1 - rivi;
   return Math.max(0, Math.min(KIELET.length - 1, i));
 }
 
