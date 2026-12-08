@@ -414,7 +414,7 @@ async function kaynnistaViritin() {
   analysoija = ctx.createAnalyser();
   analysoija.fftSize = 2048;
   lahde.connect(analysoija);
-  viritinNappi.textContent = '⏹ Pysäytä viritin';
+  viritinNappi.textContent = 'Pysäytä viritin';
   taajuusEl.textContent = 'Soita yksi kieli…';
   viritinSilmukka();
 }
@@ -426,7 +426,7 @@ function pysaytaViritin() {
   viritinVirta = null;
   analysoija = null;
   viimeisetLukemat.length = 0;
-  viritinNappi.textContent = '🎤 Käynnistä viritin';
+  viritinNappi.textContent = 'Käynnistä viritin';
   nuottiEl.textContent = '–';
   nuottiEl.classList.remove('vireessa');
   taajuusEl.textContent = 'Käynnistä viritin';
@@ -502,14 +502,14 @@ function kaynnistaMetronomi() {
   seuraavaIsku = ctx.currentTime + 0.05;
   ajoita();
   metroAjastin = setInterval(ajoita, 25);
-  metroNappi.textContent = '⏹ Pysäytä';
+  metroNappi.textContent = 'Pysäytä';
 }
 
 function pysaytaMetronomi() {
   metroKaynnissa = false;
   clearInterval(metroAjastin);
   naytaIsku(-1);
-  metroNappi.textContent = '▶ Käynnistä';
+  metroNappi.textContent = 'Käynnistä';
 }
 
 metroNappi.addEventListener('click', () => (metroKaynnissa ? pysaytaMetronomi() : kaynnistaMetronomi()));
